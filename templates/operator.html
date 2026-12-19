@@ -1,0 +1,194 @@
+﻿<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SmartPark AI Pro — Espace Opérateur</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <h1>SmartPark AI Pro — Supervision Opérateur</h1>
+      <p>Prédiction DL • Recommandation TOPSIS • Optimisation MILP-MPC • Tarification Dynamique</p>
+    </div>
+    <div class="actions">
+      <a class="btn" href="/">Accueil</a>
+      <a class="btn" href="/driver">Vue Conducteur</a>
+      <button class="btn" id="simBtn" onclick="toggleSim()">Auto-Sim: OFF</button>
+      <button class="btn btn-primary" onclick="stepDynamics()">Pas de temps (+Δt)</button>
+      <button class="btn btn-amber" onclick="applyPricing()">Appliquer Tarifs</button>
+      <a class="btn" href="/api/export.csv">Export CSV</a>
+    </div>
+  </header>
+
+  <main class="layout">
+    <aside class="stack">
+      <section class="card">
+        <h2>Paramètres globaux & Lot MPC</h2>
+        <div class="field"><label>Heure <span id="hVal">18h</span></label><input id="hour" type="range" min="0" max="24" step="0.5" value="18" oninput="hVal.innerText=this.value+'h'; loadState()" /></div>
+        <div class="field"><label>Événement urbain <span id="eVal">0.3</span></label><input id="event_factor" type="range" min="0" max="1" step="0.1" value="0.3" oninput="eVal.innerText=this.value; loadState()" /></div>
+        <div class="field"><label>Pluie <span id="rVal">0.0</span></label><input id="rain" type="range" min="0" max="1" step="0.1" value="0" oninput="rVal.innerText=this.value; loadState()" /></div>
+        <div class="field"><label>Tarif max <span id="pVal">12 MAD/h</span></label><input id="max_price" type="range" min="2" max="25" value="12" oninput="pVal.innerText=this.value+' MAD/h'" /></div>
+        <div class="field"><label>Marche max <span id="wVal">10 min</span></label><input id="max_walk" type="range" min="1" max="20" value="10" oninput="wVal.innerText=this.value+' min'" /></div>
+        <div class="field"><label>Taille du lot MPC <span id="bVal">6 véhicules</span></label><input id="batch_size" type="range" min="1" max="15" value="6" oninput="bVal.innerText=this.value+' véhicules'" /></div>
+        <button class="btn btn-primary" style="width:100%;padding:11px;" onclick="runAssign()">Exécuter Optimisation MILP</button>
+      </section>
+
+      <section class="card">
+        <h2>Benchmark MILP vs Naïf</h2>
+        <div id="benchBox" class="rec-item">En attente d'une optimisation.</div>
+      </section>
+
+      <section class="card">
+        <h2>Top Recommandations (TOPSIS)</h2>
+        <div id="recBox" class="stack" style="gap:8px;"></div>
+      </section>
+    </aside>
+
+    <section class="stack">
+      <div class="grid-4">
+        <div class="kpi"><div class="label">Places libres totales</div><div class="value" id="kpiFree">—</div></div>
+        <div class="kpi"><div class="label">Occupation moyenne</div><div class="value" id="kpiOcc">—%</div></div>
+        <div class="kpi"><div class="label">Risque saturation moy.</div><div class="value" id="kpiRisk">—%</div></div>
+        <div class="kpi"><div class="label">Zones critiques (&gt;80%)</div><div class="value" id="kpiCrit">—</div></div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card"><h2>Carte Urbaine</h2><div id="map"></div></div>
+        <div class="card"><h2>Prévision d'occupation (%)</h2><div class="chart-box"><canvas id="occChart"></canvas></div></div>
+      </div>
+
+      <div class="card">
+        <h2>État des zones & prévisions multi-horizons</h2>
+        <div id="zonesGrid" class="grid-2"></div>
+      </div>
+
+      <div class="card">
+        <h2>Tarification Dynamique Recommandée</h2>
+        <div id="pricingGrid" class="grid-3"></div>
+      </div>
+
+      <div class="card">
+        <h2>Historique d'affectation (SQLite)</h2>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>ID</th><th>Date</th><th>Véhicule</th><th>Zone</th><th>Score</th><th>Statut</th></tr></thead>
+            <tbody id="histBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const map = L.map("map").setView([33.892, -5.548], 12);
+    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { attribution: "&copy; OSM" }).addTo(map);
+    let markers = [], chart = null, simTimer = null;
+
+    function renderAll(data) {
+      const zones = data.zones || [];
+      const totalFree = zones.reduce((s, z) => s + z.free_spots, 0);
+      const avgOcc = zones.length ? (zones.reduce((s, z) => s + z.occupancy_rate, 0) / zones.length).toFixed(1) : 0;
+      const avgRisk = zones.length ? (zones.reduce((s, z) => s + z.saturation_risk, 0) / zones.length).toFixed(1) : 0;
+      const crit = zones.filter(z => z.saturation_risk > 80).length;
+
+      kpiFree.innerText = totalFree;
+      kpiOcc.innerText = avgOcc + "%";
+      kpiRisk.innerText = avgRisk + "%";
+      kpiCrit.innerText = crit;
+
+      markers.forEach(m => map.removeLayer(m));
+      markers = zones.map(z => L.circleMarker([z.lat, z.lon], {
+        radius: 10,
+        color: z.saturation_risk > 80 ? "#dc2626" : z.saturation_risk > 60 ? "#d97706" : "#059669",
+        fillOpacity: 0.8
+      }).addTo(map).bindPopup(`<b>[${z.code}] ${z.name}</b><br>${z.free_spots}/${z.total_spots} libres • Risque ${z.saturation_risk}%`));
+
+      zonesGrid.innerHTML = zones.map(z => `
+        <div class="zone-card">
+          <div class="zone-head">
+            <div class="zone-title">[${z.code}] ${z.name}</div>
+            <span class="badge ${z.saturation_risk > 80 ? 'b-red' : z.saturation_risk > 60 ? 'b-amber' : 'b-green'}">Risque ${z.saturation_risk}%</span>
+          </div>
+          <div style="font-size:0.82rem;">Libres : <b>${z.free_spots}/${z.total_spots}</b> • t+15m: ${z.horizons["15m"].free_spots} • t+30m: <b>${z.horizons["30m"].free_spots}</b> • t+60m: ${z.horizons["60m"].free_spots}</div>
+          <div style="font-size:0.76rem;color:var(--muted);margin-top:4px;">${z.price_per_hour} MAD/h • ${z.walk_min} min marche • EV : ${z.ev_spots}</div>
+        </div>
+      `).join("");
+
+      if (chart) chart.destroy();
+      chart = new Chart(occChart, {
+        type: "bar",
+        data: {
+          labels: zones.map(z => z.code),
+          datasets: [
+            { label: "t+15m", data: zones.map(z => z.horizons["15m"].occ_pct), backgroundColor: "#60a5fa" },
+            { label: "t+30m", data: zones.map(z => z.horizons["30m"].occ_pct), backgroundColor: "#2563eb" },
+            { label: "t+60m", data: zones.map(z => z.horizons["60m"].occ_pct), backgroundColor: "#f59e0b" }
+          ]
+        },
+        options: { responsive: true, maintainAspectRatio: false, scales: { y: { max: 100 } } }
+      });
+
+      pricingGrid.innerHTML = (data.pricing || []).map(p => `
+        <div class="rec-item">
+          <b>${p.code}</b> : ${p.current_price} → <b style="color:var(--primary)">${p.suggested_price} MAD/h</b>
+          <div style="color:var(--muted);font-size:0.75rem;">${p.action} (×${p.factor})</div>
+        </div>
+      `).join("");
+    }
+
+    async function loadState() {
+      const data = await (await fetch("/api/state?" + new URLSearchParams({ hour: hour.value, event_factor: event_factor.value, rain: rain.value }))).json();
+      renderAll(data);
+      await loadHistory();
+    }
+    async function loadHistory() {
+      const rows = await (await fetch("/api/history")).json();
+      histBody.innerHTML = rows.map(r => `<tr><td>#${r.id}</td><td>${r.created_at}</td><td>${r.vehicle_id}</td><td><b>${r.zone}</b></td><td>${r.score}</td><td>${r.status}</td></tr>`).join("");
+    }
+    async function runAssign() {
+      const data = await (await fetch("/api/recommend_and_assign", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          batch_size: Number(batch_size.value),
+          context: { hour: Number(hour.value), event_factor: Number(event_factor.value), rain: Number(rain.value) },
+          prefs: { max_price: Number(max_price.value), max_walk: Number(max_walk.value), needs_ev: false }
+        })
+      })).json();
+      const b = data.benchmark;
+      benchBox.innerHTML = `
+        <div><b>Affectés MILP :</b> ${b.milp_assigned}/${b.batch_size} (Naïf : ${b.naive_assigned})</div>
+        <div><b>Marche moyenne :</b> ${b.avg_walk_milp} min vs ${b.avg_walk_naive} min (Naïf)</div>
+        <div><b>Objectif MILP :</b> ${b.milp_objective}</div>
+      `;
+      recBox.innerHTML = (data.ranked_recommendations || []).map((r, i) => `
+        <div class="rec-item"><b>#${i+1} ${r.code}</b> — TOPSIS ${r.topsis_score}<div style="color:var(--muted);font-size:0.76rem;">${r.reason}</div></div>
+      `).join("");
+      await loadState();
+    }
+    async function stepDynamics() {
+      const data = await (await fetch("/api/step_dynamics", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ hour: Number(hour.value), event_factor: Number(event_factor.value), rain: Number(rain.value) })
+      })).json();
+      renderAll(data);
+      await loadHistory();
+    }
+    async function applyPricing() {
+      await fetch("/api/apply_pricing", { method: "POST" });
+      await loadState();
+    }
+    function toggleSim() {
+      if (simTimer) { clearInterval(simTimer); simTimer = null; simBtn.innerText = "Auto-Sim: OFF"; }
+      else { simTimer = setInterval(stepDynamics, 3000); simBtn.innerText = "Auto-Sim: ON"; }
+    }
+    window.onload = loadState;
+  </script>
+</body>
+</html>

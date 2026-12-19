@@ -1,0 +1,274 @@
+﻿<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SmartPark AI — Espace Conducteur</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <h1>SmartPark — Espace Conducteur</h1>
+      <p>Trouvez la place idéale selon votre véhicule, votre budget et votre durée</p>
+    </div>
+    <div class="actions">
+      <a class="btn" href="/">Changer de profil</a>
+      <a class="btn btn-primary" href="/operator">Vue Opérateur</a>
+    </div>
+  </header>
+
+  <main class="layout">
+    <aside class="stack">
+      <section class="card">
+        <h2>1. Destination & recherche</h2>
+        <div class="field">
+          <label>Rechercher un quartier ou cliquer sur la carte</label>
+          <div class="search-row">
+            <input id="searchQuery" class="input" placeholder="Ex: Centre Ville, Gare, Campus..." />
+            <button class="btn" onclick="searchLocation()">Aller</button>
+          </div>
+          <div id="destLabel" style="font-size:0.75rem;color:var(--muted);margin-top:6px;">
+            Position active : Centre Ville (33.8935, -5.5473)
+          </div>
+        </div>
+
+        <h2>2. Type de véhicule</h2>
+        <div class="field vehicle-grid">
+          <button type="button" class="v-btn active" onclick="selectVehicle('voiture', this)">Voiture</button>
+          <button type="button" class="v-btn" onclick="selectVehicle('moto', this)">Moto</button>
+          <button type="button" class="v-btn" onclick="selectVehicle('bus', this)">Bus / Van</button>
+          <button type="button" class="v-btn" onclick="selectVehicle('ev', this)">Électrique</button>
+          <button type="button" class="v-btn" onclick="selectVehicle('pmr', this)">PMR</button>
+          <button type="button" class="v-btn" onclick="selectVehicle('velo', this)">Vélo</button>
+        </div>
+
+        <h2>3. Tarif, durée & sécurité</h2>
+        <div class="field">
+          <label>Tarif maximum <span id="pVal">12 MAD/h</span></label>
+          <input id="max_price" type="range" min="2" max="25" value="12" oninput="pVal.innerText=this.value+' MAD/h'" />
+        </div>
+        <div class="field">
+          <label>Temps estimé sur place <span id="dVal">2 h</span></label>
+          <input id="duration_h" type="range" min="1" max="12" value="2" oninput="dVal.innerText=this.value+' h'" />
+        </div>
+        <div class="field">
+          <label>Marche max <span id="wVal">15 min</span></label>
+          <input id="max_walk" type="range" min="2" max="25" value="15" oninput="wVal.innerText=this.value+' min'" />
+        </div>
+        <label class="field" style="display:flex;align-items:center;gap:8px;font-size:0.82rem;cursor:pointer;">
+          <input id="secure_only" type="checkbox" /> Parking sécurisé uniquement (caméras + gardien 24/7)
+        </label>
+
+        <button class="btn btn-primary" style="width:100%;padding:11px;" onclick="findParking()">
+          Rechercher & Réserver la meilleure place
+        </button>
+      </section>
+
+      <section class="card">
+        <h2>Ma réservation recommandée</h2>
+        <div id="resultBox" class="rec-item">Sélectionnez vos critères puis lancez la recherche.</div>
+        <div class="feedback-bar">
+          <button class="btn btn-success" style="flex:1" onclick="sendFeedback(1)">Confirmer</button>
+          <button class="btn" style="flex:1" onclick="sendFeedback(-1)">Refuser</button>
+        </div>
+      </section>
+    </aside>
+
+    <section class="stack">
+      <div class="card">
+        <h2>Carte interactive (cliquez pour choisir votre destination)</h2>
+        <div id="map" style="height:330px;"></div>
+      </div>
+
+      <div class="card">
+        <h2>Parkings disponibles, numéros de place & sécurité</h2>
+        <div id="recList" class="grid-2">
+          <div class="rec-item">Chargement des parkings...</div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const map = L.map("map").setView([33.892, -5.548], 13);
+    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { attribution: "&copy; OSM" }).addTo(map);
+    setTimeout(() => map.invalidateSize(), 200);
+
+    // Métadonnées locales de sécurité et places par zone
+    const ZONE_META = {
+      P1: { secure: true, securityLabel: "Sécurisé 24/7 • Caméras + Gardien", prefix: "A", busOk: false },
+      P2: { secure: true, securityLabel: "Sécurisé • Vidéosurveillance", prefix: "B", busOk: true },
+      P3: { secure: false, securityLabel: "Standard • Éclairé", prefix: "C", busOk: false },
+      P4: { secure: true, securityLabel: "Sécurisé 24/7 • Couvert + Barrière", prefix: "D", busOk: false },
+      P5: { secure: true, securityLabel: "Sécurisé • Relais P+R gardé", prefix: "R", busOk: true }
+    };
+
+    const PRESETS = {
+      "centre": [33.8935, -5.5473, "Centre Ville"],
+      "gare": [33.8980, -5.5540, "Gare & Transport"],
+      "campus": [33.8550, -5.5420, "Campus & Bibliothèque"],
+      "galerie": [33.8890, -5.5390, "Galerie Commerciale"],
+      "peripherie": [33.9050, -5.5650, "Périphérie Relais (P+R)"]
+    };
+
+    let vehicleType = "voiture";
+    let targetLat = 33.8935, targetLon = -5.5473;
+    let targetMarker = L.marker([targetLat, targetLon]).addTo(map).bindPopup("Votre destination");
+    let markers = [];
+    let lastAssignment = null;
+    let cachedZones = [];
+
+    map.on("click", (e) => {
+      targetLat = e.latlng.lat;
+      targetLon = e.latlng.lng;
+      targetMarker.setLatLng([targetLat, targetLon]).bindPopup("Destination choisie").openPopup();
+      destLabel.textContent = `Position active : (${targetLat.toFixed(4)}, ${targetLon.toFixed(4)})`;
+      renderZones(cachedZones);
+    });
+
+    function selectVehicle(type, btn) {
+      vehicleType = type;
+      document.querySelectorAll(".v-btn").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      renderZones(cachedZones);
+    }
+
+    function searchLocation() {
+      const q = searchQuery.value.trim().toLowerCase();
+      const key = Object.keys(PRESETS).find(k => q.includes(k));
+      if (!key) {
+        alert("Essayez : Centre, Gare, Campus, Galerie ou Périphérie — ou cliquez directement sur la carte.");
+        return;
+      }
+      const [lat, lon, label] = PRESETS[key];
+      targetLat = lat; targetLon = lon;
+      map.setView([lat, lon], 14);
+      targetMarker.setLatLng([lat, lon]).bindPopup(label).openPopup();
+      destLabel.textContent = `Position active : ${label} (${lat.toFixed(4)}, ${lon.toFixed(4)})`;
+      renderZones(cachedZones);
+    }
+
+    function distMinutes(lat1, lon1, lat2, lon2) {
+      const R = 6371;
+      const dLat = (lat2 - lat1) * Math.PI / 180;
+      const dLon = (lon2 - lon1) * Math.PI / 180;
+      const a = Math.sin(dLat / 2) ** 2 + Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) * Math.sin(dLon / 2) ** 2;
+      const km = 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+      return Math.max(1, Math.round(km * 12)); // ~5 km/h à pied
+    }
+
+    function computeSpotNumber(z) {
+      const meta = ZONE_META[z.code] || { prefix: "Z" };
+      const num = Math.max(1, (z.total_spots - z.free_spots + 1));
+      const tag = vehicleType === "ev" ? "EV" : vehicleType === "pmr" ? "PMR" : vehicleType === "bus" ? "BUS" : meta.prefix;
+      return `${tag}-${String(num).padStart(2, "0")}`;
+    }
+
+    function filterAndDecorate(zones) {
+      const maxP = Number(max_price.value);
+      const maxW = Number(max_walk.value);
+      const dur = Number(duration_h.value);
+      const secOnly = secure_only.checked;
+
+      return (zones || [])
+        .map(z => {
+          const meta = ZONE_META[z.code] || { secure: false, securityLabel: "Standard", prefix: "Z", busOk: false };
+          const walkMin = distMinutes(targetLat, targetLon, z.lat, z.lon);
+          const totalCost = Math.round(z.price_per_hour * dur * 100) / 100;
+          return { ...z, ...meta, walkMin, totalCost, spot: computeSpotNumber(z) };
+        })
+        .filter(z => {
+          if (z.free_spots <= 0) return false;
+          if (z.price_per_hour > maxP) return false;
+          if (z.walkMin > maxW) return false;
+          if (secOnly && !z.secure) return false;
+          if (vehicleType === "bus" && !z.busOk) return false;
+          if (vehicleType === "ev" && z.ev_spots <= 0) return false;
+          return true;
+        })
+        .sort((a, b) => a.walkMin - b.walkMin || a.price_per_hour - b.price_per_hour);
+    }
+
+    function renderZones(zones) {
+      const list = filterAndDecorate(zones);
+      markers.forEach(m => map.removeLayer(m));
+      markers = (zones || []).map(z => L.circleMarker([z.lat, z.lon], {
+        radius: 10,
+        color: z.free_spots > 20 ? "#059669" : z.free_spots > 5 ? "#d97706" : "#dc2626",
+        fillOpacity: 0.85
+      }).addTo(map).bindPopup(`<b>[${z.code}] ${z.name}</b><br>${z.free_spots}/${z.total_spots} libres • ${z.price_per_hour} MAD/h`));
+
+      if (list.length === 0) {
+        recList.innerHTML = `<div class="rec-item">Aucun parking ne correspond à ces filtres (essayez d'augmenter le tarif, la marche ou de changer le type de véhicule).</div>`;
+        return;
+      }
+
+      recList.innerHTML = list.map(z => `
+        <div class="zone-card">
+          <div class="zone-head">
+            <div>
+              <div class="zone-title">[${z.code}] ${z.name}</div>
+              <div style="font-size:0.76rem;color:var(--muted);">${z.walkMin} min de votre destination • ${z.free_spots}/${z.total_spots} libres</div>
+            </div>
+            <span class="spot-pill">Place ${z.spot}</span>
+          </div>
+          <div style="font-size:0.82rem;">
+            <b>${z.price_per_hour} MAD/h</b> • Estimé pour ${duration_h.value}h : <b style="color:var(--primary)">${z.totalCost} MAD</b>
+          </div>
+          <div class="badges">
+            <span class="badge ${z.secure ? 'b-green' : 'b-amber'}">${z.securityLabel}</span>
+            <span class="badge b-blue">t+30m : ${z.predicted_free_30m} libres</span>
+            ${z.ev_spots > 0 ? `<span class="badge b-green">EV : ${z.ev_spots}</span>` : ""}
+          </div>
+        </div>
+      `).join("");
+    }
+
+    async function loadState() {
+      const data = await (await fetch("/api/state")).json();
+      cachedZones = data.zones || [];
+      renderZones(cachedZones);
+    }
+
+    async function findParking() {
+      const list = filterAndDecorate(cachedZones);
+      if (list.length === 0) {
+        resultBox.innerHTML = "Aucun parking disponible pour ces critères.";
+        return;
+      }
+      const best = list[0];
+      const data = await (await fetch("/api/recommend_and_assign", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          batch_size: 1,
+          context: { hour: 18, event_factor: 0.3, rain: 0 },
+          prefs: { max_price: Number(max_price.value), max_walk: Number(max_walk.value), needs_ev: vehicleType === "ev" }
+        })
+      })).json();
+      lastAssignment = { id: data.assignment_id, zone_code: best.code };
+      resultBox.innerHTML = `
+        <div style="font-weight:700;color:var(--accent);margin-bottom:4px;">Place réservée : ${best.spot} — ${best.name}</div>
+        <div>Véhicule : <b>${vehicleType.toUpperCase()}</b> • Durée : <b>${duration_h.value}h</b> • Total : <b>${best.totalCost} MAD</b></div>
+        <div style="margin-top:4px;color:var(--muted);">${best.securityLabel} • ${best.walkMin} min à pied</div>
+      `;
+      await loadState();
+    }
+
+    async function sendFeedback(verdict) {
+      if (!lastAssignment) return;
+      await fetch("/api/feedback", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ assignment_id: lastAssignment.id, zone_code: lastAssignment.zone_code, verdict })
+      });
+      alert(verdict > 0 ? "Réservation confirmée !" : "Refus enregistré.");
+    }
+
+    window.onload = loadState;
+  </script>
+</body>
+</html>

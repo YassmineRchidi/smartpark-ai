@@ -30,8 +30,16 @@ def predict_zones_multi_horizon(db, hour=18.0, is_weekend=0, event_factor=0.3, r
     return out
 
 @app.route("/")
-def index():
-    return render_template("index.html")
+def landing():
+    return render_template("landing.html")
+
+@app.route("/driver")
+def driver_view():
+    return render_template("driver.html")
+
+@app.route("/operator")
+def operator_view():
+    return render_template("operator.html")
 
 @app.route("/api/state")
 def state():
