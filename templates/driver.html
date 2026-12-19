@@ -12,7 +12,7 @@
   <header class="topbar">
     <div class="brand">
       <h1>SmartPark — Espace Conducteur</h1>
-      <p>Trouvez la place idéale selon votre véhicule, votre budget et votre durée</p>
+      <p>Recherche carte • Recommandations TOPSIS • État BUSY & attente barrière • Confirmation / Annulation</p>
     </div>
     <div class="actions">
       <a class="btn" href="/">Changer de profil</a>
@@ -23,19 +23,29 @@
   <main class="layout">
     <aside class="stack">
       <section class="card">
-        <h2>1. Destination & recherche</h2>
+        <h2>1. Date, heure & emplacement</h2>
+        <div class="grid-2" style="gap:8px;">
+          <div class="field">
+            <label>Date</label>
+            <input id="start_date" type="date" class="input" onchange="loadState()" />
+          </div>
+          <div class="field">
+            <label>Heure</label>
+            <input id="start_time" type="time" class="input" onchange="loadState()" />
+          </div>
+        </div>
         <div class="field">
-          <label>Rechercher un quartier ou cliquer sur la carte</label>
+          <label>Emplacement (clic carte ou recherche)</label>
           <div class="search-row">
-            <input id="searchQuery" class="input" placeholder="Ex: Centre Ville, Gare, Campus..." />
-            <button class="btn" onclick="searchLocation()">Aller</button>
+            <input id="searchQuery" class="input" placeholder="Ex: Centre Ville, Fès, Gare..." onkeydown="if(event.key==='Enter') searchLocation()" />
+            <button class="btn" onclick="searchLocation()">Chercher</button>
           </div>
           <div id="destLabel" style="font-size:0.75rem;color:var(--muted);margin-top:6px;">
-            Position active : Centre Ville (33.8935, -5.5473)
+            Coordonnées : 33.8935, -5.5473
           </div>
         </div>
 
-        <h2>2. Type de véhicule</h2>
+        <h2>2. Véhicule & contraintes</h2>
         <div class="field vehicle-grid">
           <button type="button" class="v-btn active" onclick="selectVehicle('voiture', this)">Voiture</button>
           <button type="button" class="v-btn" onclick="selectVehicle('moto', this)">Moto</button>
@@ -45,48 +55,57 @@
           <button type="button" class="v-btn" onclick="selectVehicle('velo', this)">Vélo</button>
         </div>
 
-        <h2>3. Tarif, durée & sécurité</h2>
         <div class="field">
-          <label>Tarif maximum <span id="pVal">12 MAD/h</span></label>
-          <input id="max_price" type="range" min="2" max="25" value="12" oninput="pVal.innerText=this.value+' MAD/h'" />
+          <label>Tarif max <span id="pVal">15 MAD/h</span></label>
+          <input id="max_price" type="range" min="2" max="25" value="15" oninput="pVal.innerText=this.value+' MAD/h'" />
         </div>
         <div class="field">
-          <label>Temps estimé sur place <span id="dVal">2 h</span></label>
+          <label>Durée estimée <span id="dVal">2 h</span></label>
           <input id="duration_h" type="range" min="1" max="12" value="2" oninput="dVal.innerText=this.value+' h'" />
         </div>
         <div class="field">
-          <label>Marche max <span id="wVal">15 min</span></label>
-          <input id="max_walk" type="range" min="2" max="25" value="15" oninput="wVal.innerText=this.value+' min'" />
+          <label>Marche max <span id="wVal">25 min</span></label>
+          <input id="max_walk" type="range" min="2" max="40" value="25" oninput="wVal.innerText=this.value+' min'" />
         </div>
         <label class="field" style="display:flex;align-items:center;gap:8px;font-size:0.82rem;cursor:pointer;">
-          <input id="secure_only" type="checkbox" /> Parking sécurisé uniquement (caméras + gardien 24/7)
+          <input id="secure_only" type="checkbox" /> Sécurisé 24/7 uniquement
+        </label>
+        <label class="field" style="display:flex;align-items:center;gap:8px;font-size:0.82rem;cursor:pointer;">
+          <input id="covered_only" type="checkbox" /> Couvert / abrité uniquement
         </label>
 
-        <button class="btn btn-primary" style="width:100%;padding:11px;" onclick="findParking()">
-          Rechercher & Réserver la meilleure place
+        <button class="btn btn-primary" style="width:100%;padding:11px;" onclick="fetchRecommendations()">
+          Rechercher les recommandations
         </button>
       </section>
 
       <section class="card">
-        <h2>Ma réservation recommandée</h2>
-        <div id="resultBox" class="rec-item">Sélectionnez vos critères puis lancez la recherche.</div>
+        <h2>3. Choix & validation</h2>
+        <div id="selectionBox" class="rec-item">Aucune proposition sélectionnée.</div>
         <div class="feedback-bar">
-          <button class="btn btn-success" style="flex:1" onclick="sendFeedback(1)">Confirmer</button>
-          <button class="btn" style="flex:1" onclick="sendFeedback(-1)">Refuser</button>
+          <button class="btn btn-success" id="confirmBtn" style="flex:1" disabled onclick="confirmSelection()">Confirmer</button>
+          <button class="btn" id="cancelBtn" style="flex:1" disabled onclick="cancelReservation()">Annuler</button>
         </div>
       </section>
     </aside>
 
     <section class="stack">
       <div class="card">
-        <h2>Carte interactive (cliquez pour choisir votre destination)</h2>
-        <div id="map" style="height:330px;"></div>
+        <h2>Carte interactive (cliquez pour définir l'emplacement)</h2>
+        <div id="map" style="height:310px;"></div>
       </div>
 
       <div class="card">
-        <h2>Parkings disponibles, numéros de place & sécurité</h2>
+        <h2>Recommandations classées (choisissez une option)</h2>
         <div id="recList" class="grid-2">
-          <div class="rec-item">Chargement des parkings...</div>
+          <div class="rec-item">Lancez une recherche pour voir les parkings recommandés.</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Zones saturées / indisponibles (état BUSY)</h2>
+        <div id="busyList" class="grid-2">
+          <div class="rec-item">Aucune zone signalée.</div>
         </div>
       </div>
     </section>
@@ -97,178 +116,228 @@
     L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { attribution: "&copy; OSM" }).addTo(map);
     setTimeout(() => map.invalidateSize(), 200);
 
-    // Métadonnées locales de sécurité et places par zone
-    const ZONE_META = {
-      P1: { secure: true, securityLabel: "Sécurisé 24/7 • Caméras + Gardien", prefix: "A", busOk: false },
-      P2: { secure: true, securityLabel: "Sécurisé • Vidéosurveillance", prefix: "B", busOk: true },
-      P3: { secure: false, securityLabel: "Standard • Éclairé", prefix: "C", busOk: false },
-      P4: { secure: true, securityLabel: "Sécurisé 24/7 • Couvert + Barrière", prefix: "D", busOk: false },
-      P5: { secure: true, securityLabel: "Sécurisé • Relais P+R gardé", prefix: "R", busOk: true }
-    };
-
-    const PRESETS = {
-      "centre": [33.8935, -5.5473, "Centre Ville"],
-      "gare": [33.8980, -5.5540, "Gare & Transport"],
-      "campus": [33.8550, -5.5420, "Campus & Bibliothèque"],
-      "galerie": [33.8890, -5.5390, "Galerie Commerciale"],
-      "peripherie": [33.9050, -5.5650, "Périphérie Relais (P+R)"]
-    };
-
     let vehicleType = "voiture";
     let targetLat = 33.8935, targetLon = -5.5473;
-    let targetMarker = L.marker([targetLat, targetLon]).addTo(map).bindPopup("Votre destination");
+    let targetMarker = L.marker([targetLat, targetLon]).addTo(map).bindPopup("Destination");
     let markers = [];
-    let lastAssignment = null;
-    let cachedZones = [];
+    let currentRecs = [];
+    let selectedRec = null;
+    let confirmedAssignmentId = null;
 
-    map.on("click", (e) => {
-      targetLat = e.latlng.lat;
-      targetLon = e.latlng.lng;
-      targetMarker.setLatLng([targetLat, targetLon]).bindPopup("Destination choisie").openPopup();
-      destLabel.textContent = `Position active : (${targetLat.toFixed(4)}, ${targetLon.toFixed(4)})`;
-      renderZones(cachedZones);
-    });
+    function initDefaultDateTime() {
+      const now = new Date(Date.now() + 30 * 60 * 1000);
+      start_date.value = now.toISOString().slice(0, 10);
+      start_time.value = now.toTimeString().slice(0, 5);
+    }
+
+    function getStartIso() { return `${start_date.value}T${start_time.value}`; }
+    function getEtaMinutes() {
+      const diff = (new Date(getStartIso()).getTime() - Date.now()) / 60000;
+      return Number.isNaN(diff) ? 30 : Math.max(0, Math.min(240, Math.round(diff)));
+    }
 
     function selectVehicle(type, btn) {
       vehicleType = type;
       document.querySelectorAll(".v-btn").forEach(b => b.classList.remove("active"));
       btn.classList.add("active");
-      renderZones(cachedZones);
     }
 
-    function searchLocation() {
-      const q = searchQuery.value.trim().toLowerCase();
-      const key = Object.keys(PRESETS).find(k => q.includes(k));
-      if (!key) {
-        alert("Essayez : Centre, Gare, Campus, Galerie ou Périphérie — ou cliquez directement sur la carte.");
-        return;
+    async function reverseGeocode(lat, lon) {
+      try {
+        const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lon}`);
+        if (!res.ok) throw new Error();
+        const data = await res.json();
+        const label = data.display_name ? data.display_name.split(",").slice(0, 3).join(", ") : `${lat.toFixed(4)}, ${lon.toFixed(4)}`;
+        searchQuery.value = label;
+        destLabel.textContent = `Position : ${label} (${lat.toFixed(4)}, ${lon.toFixed(4)})`;
+      } catch {
+        const txt = `${lat.toFixed(4)}, ${lon.toFixed(4)}`;
+        searchQuery.value = txt;
+        destLabel.textContent = `Position : ${txt}`;
       }
-      const [lat, lon, label] = PRESETS[key];
-      targetLat = lat; targetLon = lon;
-      map.setView([lat, lon], 14);
-      targetMarker.setLatLng([lat, lon]).bindPopup(label).openPopup();
-      destLabel.textContent = `Position active : ${label} (${lat.toFixed(4)}, ${lon.toFixed(4)})`;
-      renderZones(cachedZones);
     }
 
-    function distMinutes(lat1, lon1, lat2, lon2) {
-      const R = 6371;
-      const dLat = (lat2 - lat1) * Math.PI / 180;
-      const dLon = (lon2 - lon1) * Math.PI / 180;
-      const a = Math.sin(dLat / 2) ** 2 + Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) * Math.sin(dLon / 2) ** 2;
-      const km = 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-      return Math.max(1, Math.round(km * 12)); // ~5 km/h à pied
+    async function searchLocation() {
+      const q = searchQuery.value.trim();
+      if (!q) return;
+      try {
+        const res = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(q)}`);
+        const arr = await res.json();
+        if (arr && arr.length > 0) {
+          targetLat = Number(arr[0].lat);
+          targetLon = Number(arr[0].lon);
+          map.setView([targetLat, targetLon], 14);
+          targetMarker.setLatLng([targetLat, targetLon]).bindPopup(arr[0].display_name).openPopup();
+          destLabel.textContent = `Position : ${arr[0].display_name.split(",").slice(0, 3).join(", ")}`;
+          await loadState();
+          return;
+        }
+      } catch {}
+      destLabel.textContent = `Recherche locale : "${q}" (${targetLat.toFixed(4)}, ${targetLon.toFixed(4)})`;
+      await loadState();
     }
 
-    function computeSpotNumber(z) {
-      const meta = ZONE_META[z.code] || { prefix: "Z" };
-      const num = Math.max(1, (z.total_spots - z.free_spots + 1));
-      const tag = vehicleType === "ev" ? "EV" : vehicleType === "pmr" ? "PMR" : vehicleType === "bus" ? "BUS" : meta.prefix;
-      return `${tag}-${String(num).padStart(2, "0")}`;
+    map.on("click", async (e) => {
+      targetLat = e.latlng.lat;
+      targetLon = e.latlng.lng;
+      targetMarker.setLatLng([targetLat, targetLon]).bindPopup("Destination choisie").openPopup();
+      await reverseGeocode(targetLat, targetLon);
+      await loadState();
+    });
+
+    function statusBadge(status) {
+      if (status === "BUSY") return `<span class="badge b-red">BUSY (Saturé)</span>`;
+      if (status === "TENDU") return `<span class="badge b-amber">TENDU</span>`;
+      return `<span class="badge b-green">DISPONIBLE</span>`;
     }
 
-    function filterAndDecorate(zones) {
-      const maxP = Number(max_price.value);
-      const maxW = Number(max_walk.value);
-      const dur = Number(duration_h.value);
-      const secOnly = secure_only.checked;
-
-      return (zones || [])
-        .map(z => {
-          const meta = ZONE_META[z.code] || { secure: false, securityLabel: "Standard", prefix: "Z", busOk: false };
-          const walkMin = distMinutes(targetLat, targetLon, z.lat, z.lon);
-          const totalCost = Math.round(z.price_per_hour * dur * 100) / 100;
-          return { ...z, ...meta, walkMin, totalCost, spot: computeSpotNumber(z) };
-        })
-        .filter(z => {
-          if (z.free_spots <= 0) return false;
-          if (z.price_per_hour > maxP) return false;
-          if (z.walkMin > maxW) return false;
-          if (secOnly && !z.secure) return false;
-          if (vehicleType === "bus" && !z.busOk) return false;
-          if (vehicleType === "ev" && z.ev_spots <= 0) return false;
-          return true;
-        })
-        .sort((a, b) => a.walkMin - b.walkMin || a.price_per_hour - b.price_per_hour);
-    }
-
-    function renderZones(zones) {
-      const list = filterAndDecorate(zones);
+    function renderMarkers(zones) {
       markers.forEach(m => map.removeLayer(m));
       markers = (zones || []).map(z => L.circleMarker([z.lat, z.lon], {
         radius: 10,
-        color: z.free_spots > 20 ? "#059669" : z.free_spots > 5 ? "#d97706" : "#dc2626",
+        color: z.busy_status === "BUSY" ? "#dc2626" : z.busy_status === "TENDU" ? "#d97706" : "#059669",
         fillOpacity: 0.85
-      }).addTo(map).bindPopup(`<b>[${z.code}] ${z.name}</b><br>${z.free_spots}/${z.total_spots} libres • ${z.price_per_hour} MAD/h`));
+      }).addTo(map).bindPopup(`<b>[${z.code}] ${z.name}</b><br>État : ${z.busy_status} • ${z.free_spots}/${z.total_spots} libres`));
+    }
 
-      if (list.length === 0) {
-        recList.innerHTML = `<div class="rec-item">Aucun parking ne correspond à ces filtres (essayez d'augmenter le tarif, la marche ou de changer le type de véhicule).</div>`;
-        return;
-      }
+    function chooseRec(code) {
+      selectedRec = currentRecs.find(r => r.code === code) || null;
+      if (!selectedRec) return;
+      confirmedAssignmentId = null;
+      confirmBtn.disabled = false;
+      cancelBtn.disabled = true;
+      selectionBox.innerHTML = `
+        <div><b>Sélection :</b> [${selectedRec.code}] ${selectedRec.name}</div>
+        <div>Place : <b style="color:var(--primary)">${selectedRec.spot_code}</b> • Attente barrière : <b>${selectedRec.gate_wait_min} min</b></div>
+        <div>Coût estimé : <b>${selectedRec.est_total_cost} MAD</b> • Fiabilité ETA : <b>${selectedRec.reliability_eta}%</b></div>
+      `;
+    }
 
-      recList.innerHTML = list.map(z => `
-        <div class="zone-card">
-          <div class="zone-head">
-            <div>
-              <div class="zone-title">[${z.code}] ${z.name}</div>
-              <div style="font-size:0.76rem;color:var(--muted);">${z.walkMin} min de votre destination • ${z.free_spots}/${z.total_spots} libres</div>
+    async function fetchRecommendations() {
+      const payload = {
+        location: { lat: targetLat, lon: targetLon },
+        schedule: { start_at: getStartIso(), duration_hours: Number(duration_h.value), eta_min: getEtaMinutes() },
+        prefs: {
+          vehicle_type: vehicleType,
+          max_price: Number(max_price.value),
+          max_walk: Number(max_walk.value),
+          secure_only: secure_only.checked,
+          covered_only: covered_only.checked,
+        }
+      };
+      const res = await fetch("/api/driver/recommendations", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+      currentRecs = data.recommendations || [];
+
+      if (currentRecs.length === 0) {
+        recList.innerHTML = `<div class="rec-item">Aucune zone éligible. Élargissez le tarif, la marche ou désactivez un filtre.</div>`;
+      } else {
+        recList.innerHTML = currentRecs.map(r => `
+          <div class="zone-card">
+            <div class="zone-head">
+              <div>
+                <div class="zone-title">#${r.rank} [${r.code}] ${r.name}</div>
+                <div style="font-size:0.76rem;color:var(--muted);">Marche ${r.walk_min} min • Barrière ~${r.gate_wait_min} min • Porte-à-porte ${r.door_to_door_min} min</div>
+              </div>
+              <span class="spot-pill">Place ${r.spot_code}</span>
             </div>
-            <span class="spot-pill">Place ${z.spot}</span>
+            <div style="font-size:0.82rem;"><b>${r.price_per_hour} MAD/h</b> • Total ${r.est_total_cost} MAD • TOPSIS ${r.topsis_score}</div>
+            <div class="badges">
+              ${statusBadge(r.busy_status)}
+              <span class="badge b-blue">ETA ~${r.predicted_free_eta} libres (${r.reliability_eta}%)</span>
+              <span class="badge ${r.is_secure ? 'b-green' : 'b-amber'}">${r.security_label}</span>
+            </div>
+            ${r.park_and_ride_tip ? `<div style="font-size:0.75rem;color:var(--warn);margin-top:6px;">${r.park_and_ride_tip}</div>` : ""}
+            <button class="btn btn-primary" style="margin-top:10px;width:100%;" onclick="chooseRec('${r.code}')">Choisir cette recommandation</button>
           </div>
-          <div style="font-size:0.82rem;">
-            <b>${z.price_per_hour} MAD/h</b> • Estimé pour ${duration_h.value}h : <b style="color:var(--primary)">${z.totalCost} MAD</b>
-          </div>
-          <div class="badges">
-            <span class="badge ${z.secure ? 'b-green' : 'b-amber'}">${z.securityLabel}</span>
-            <span class="badge b-blue">t+30m : ${z.predicted_free_30m} libres</span>
-            ${z.ev_spots > 0 ? `<span class="badge b-green">EV : ${z.ev_spots}</span>` : ""}
-          </div>
-        </div>
-      `).join("");
-    }
-
-    async function loadState() {
-      const data = await (await fetch("/api/state")).json();
-      cachedZones = data.zones || [];
-      renderZones(cachedZones);
-    }
-
-    async function findParking() {
-      const list = filterAndDecorate(cachedZones);
-      if (list.length === 0) {
-        resultBox.innerHTML = "Aucun parking disponible pour ces critères.";
-        return;
+        `).join("");
       }
-      const best = list[0];
-      const data = await (await fetch("/api/recommend_and_assign", {
+
+      const busy = data.busy_zones || [];
+      busyList.innerHTML = busy.length === 0
+        ? `<div class="rec-item">Toutes les zones éligibles sont actives.</div>`
+        : busy.map(b => `
+          <div class="zone-card">
+            <div class="zone-head">
+              <div class="zone-title">[${b.code}] ${b.name}</div>
+              ${statusBadge(b.busy_status)}
+            </div>
+            <div style="font-size:0.78rem;color:var(--muted);">Libres : ${b.free_spots}/${b.total_spots} • Attente barrière ~${b.gate_wait_min} min</div>
+          </div>
+        `).join("");
+    }
+
+    async function confirmSelection() {
+      if (!selectedRec) return;
+      const res = await fetch("/api/driver/confirm", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          batch_size: 1,
-          context: { hour: 18, event_factor: 0.3, rain: 0 },
-          prefs: { max_price: Number(max_price.value), max_walk: Number(max_walk.value), needs_ev: vehicleType === "ev" }
+          zone_code: selectedRec.code,
+          spot_code: selectedRec.spot_code,
+          score: selectedRec.topsis_score,
+          start_at: getStartIso(),
+          duration_hours: Number(duration_h.value),
+          prefs: {
+            vehicle_type: vehicleType,
+            max_price: Number(max_price.value),
+            max_walk: Number(max_walk.value),
+          }
         })
-      })).json();
-      lastAssignment = { id: data.assignment_id, zone_code: best.code };
-      resultBox.innerHTML = `
-        <div style="font-weight:700;color:var(--accent);margin-bottom:4px;">Place réservée : ${best.spot} — ${best.name}</div>
-        <div>Véhicule : <b>${vehicleType.toUpperCase()}</b> • Durée : <b>${duration_h.value}h</b> • Total : <b>${best.totalCost} MAD</b></div>
-        <div style="margin-top:4px;color:var(--muted);">${best.securityLabel} • ${best.walkMin} min à pied</div>
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        selectionBox.innerHTML = `<span style="color:var(--danger);font-weight:700;">${data.error || "Erreur"}</span> — relancez une recherche pour rerouting.`;
+        return;
+      }
+      confirmedAssignmentId = data.assignment_id;
+      confirmBtn.disabled = true;
+      cancelBtn.disabled = false;
+      selectionBox.innerHTML = `
+        <div style="color:var(--accent);font-weight:700;">Réservation confirmée (#${data.assignment_id})</div>
+        <div>Zone [${data.zone_code}] ${data.zone_name} • Place <b>${data.spot_code}</b></div>
+        <div style="font-size:0.76rem;color:var(--muted);">Places restantes dans la zone : ${data.free_spots_left}</div>
       `;
       await loadState();
     }
 
-    async function sendFeedback(verdict) {
-      if (!lastAssignment) return;
-      await fetch("/api/feedback", {
+    async function cancelReservation() {
+      if (!confirmedAssignmentId) return;
+      const res = await fetch("/api/driver/cancel", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ assignment_id: lastAssignment.id, zone_code: lastAssignment.zone_code, verdict })
+        body: JSON.stringify({ assignment_id: confirmedAssignmentId })
       });
-      alert(verdict > 0 ? "Réservation confirmée !" : "Refus enregistré.");
+      const data = await res.json();
+      if (res.ok) {
+        selectionBox.innerHTML = `<span style="color:var(--warn);font-weight:700;">Réservation #${data.assignment_id} annulée</span> — place libérée.`;
+        confirmedAssignmentId = null;
+        cancelBtn.disabled = true;
+        confirmBtn.disabled = selectedRec === null;
+        await loadState();
+      }
     }
 
-    window.onload = loadState;
+    async function loadState() {
+      const qs = new URLSearchParams({
+        start_at: getStartIso(),
+        eta_min: String(getEtaMinutes()),
+        lat: String(targetLat),
+        lon: String(targetLon),
+      });
+      const data = await (await fetch("/api/state?" + qs)).json();
+      renderMarkers(data.zones || []);
+    }
+
+    window.addEventListener("DOMContentLoaded", async () => {
+      initDefaultDateTime();
+      await loadState();
+      await fetchRecommendations();
+    });
   </script>
 </body>
 </html>

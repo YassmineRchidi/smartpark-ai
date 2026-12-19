@@ -41,15 +41,8 @@ body {
   z-index: 500;
 }
 
-.brand h1 {
-  margin: 0;
-  font-size: 1.25rem;
-  font-weight: 800;
-  color: var(--primary);
-  letter-spacing: -0.02em;
-}
+.brand h1 { margin: 0; font-size: 1.25rem; font-weight: 800; color: var(--primary); }
 .brand p { margin: 2px 0 0; font-size: 0.78rem; color: var(--muted); }
-
 .actions { display: flex; flex-wrap: wrap; gap: 8px; }
 
 .btn {
@@ -75,7 +68,7 @@ body {
   margin: 0 auto;
   padding: 24px;
   display: grid;
-  grid-template-columns: 380px 1fr;
+  grid-template-columns: 390px 1fr;
   gap: 20px;
 }
 @media (max-width: 1024px) { .layout { grid-template-columns: 1fr; } }
@@ -87,12 +80,7 @@ body {
   padding: 20px;
   box-shadow: var(--shadow);
 }
-.card h2 {
-  margin: 0 0 14px;
-  font-size: 1rem;
-  font-weight: 700;
-  color: var(--text);
-}
+.card h2 { margin: 0 0 14px; font-size: 1rem; font-weight: 700; color: var(--text); }
 
 .field { margin-bottom: 14px; }
 .field label {
@@ -116,11 +104,7 @@ body {
 .input:focus, .select:focus { border-color: var(--primary); background: #fff; }
 input[type="range"] { width: 100%; accent-color: var(--primary); }
 
-.vehicle-grid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 8px;
-}
+.vehicle-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .v-btn {
   padding: 8px 6px;
   border: 1px solid var(--border);
@@ -132,11 +116,7 @@ input[type="range"] { width: 100%; accent-color: var(--primary); }
   cursor: pointer;
   text-align: center;
 }
-.v-btn.active {
-  background: #eff6ff;
-  border-color: var(--primary);
-  color: var(--primary);
-}
+.v-btn.active { background: #eff6ff; border-color: var(--primary); color: var(--primary); }
 
 .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
@@ -161,13 +141,7 @@ input[type="range"] { width: 100%; accent-color: var(--primary); }
   transition: border-color 0.15s ease;
 }
 .zone-card:hover { border-color: var(--primary); }
-.zone-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 8px;
-  margin-bottom: 8px;
-}
+.zone-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; margin-bottom: 8px; }
 .zone-title { font-weight: 700; font-size: 0.9rem; color: var(--text); }
 .spot-pill {
   background: #eff6ff;
@@ -181,12 +155,7 @@ input[type="range"] { width: 100%; accent-color: var(--primary); }
 }
 
 .badges { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-.badge {
-  padding: 3px 8px;
-  border-radius: 999px;
-  font-size: 0.72rem;
-  font-weight: 600;
-}
+.badge { padding: 3px 8px; border-radius: 999px; font-size: 0.72rem; font-weight: 600; }
 .b-green { background: var(--accent-bg); color: var(--accent); }
 .b-amber { background: var(--warn-bg); color: var(--warn); }
 .b-red { background: var(--danger-bg); color: var(--danger); }
